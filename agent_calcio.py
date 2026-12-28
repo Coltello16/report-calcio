@@ -103,7 +103,7 @@ def main():
             f"Record {m['home']} (Totale/Casa/Fuori): {m['home_rec']} | Forma: {m['home_form']}\n"
             f"Record {m['away']} (Totale/Casa/Fuori): {m['away_rec']} | Forma: {m['away_form']}\n"
             f"Stampa locale {m['home']}: {' // '.join(hn)}\n"
-            f"Stampa locale {away}: {' // '.join(an)}\n"
+            f"Stampa locale {m['away']}: {' // '.join(an)}\n"
         )
     send_email(analyze_with_claude("\n".join(blocks)))
 
