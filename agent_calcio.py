@@ -15,28 +15,32 @@ GMAIL_APP_PASSWORD = os.environ["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
 TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 FD_HEADERS = {"X-Auth-Token": FOOTBALL_DATA_TOKEN}
 FD_BASE = "https://api.football-" + "data.org/v4"
+API_STATUS_MSG = ""
 
 LEAGUES_FD = {
     "SA":  {"name": "Serie A (Italia)", "hl": "it", "gl": "IT", "ceid": "IT:it", "kw": "calcio infortuni OR squalificati OR formazione"},
     "PL":  {"name": "Premier League (Inghilterra)", "hl": "en-GB", "gl": "GB", "ceid": "GB:en", "kw": "football injury OR team news OR lineup"},
+    "ELC": {"name": "Championship (Inghilterra)", "hl": "en-GB", "gl": "GB", "ceid": "GB:en", "kw": "football injury OR team news OR lineup"},
     "PD":  {"name": "La Liga (Spagna)", "hl": "es", "gl": "ES", "ceid": "ES:es", "kw": "futbol lesionados OR bajas OR alineacion"},
     "BL1": {"name": "Bundesliga (Germania)", "hl": "de", "gl": "DE", "ceid": "DE:de", "kw": "fussball verletzte OR ausfaelle OR aufstellung"},
     "FL1": {"name": "Ligue 1 (Francia)", "hl": "fr", "gl": "FR", "ceid": "FR:fr", "kw": "football blesses OR absents OR composition"},
-    "PPL": {"name": "Primeira Liga (Portogallo)", "hl": "pt-PT", "gl": "PT", "ceid": "PT:pt-150", "kw": "futebol lesoes OR baixas OR onze"},
 }
 
 def get_today_matches():
+    global API_STATUS_MSG
     matches = []
     try:
         res = requests.get(f"{FD_BASE}/matches", headers=FD_HEADERS, params={"date": TODAY}, timeout=20).json()
+        if "message" in res:
+            API_STATUS_MSG = res["message"]
         for m in res.get("matches", []):
             code = m.get("competition", {}).get("code")
             if code in LEAGUES_FD:
                 m["_cfg"] = LEAGUES_FD[code]
                 m["_code"] = code
                 matches.append(m)
-    except Exception:
-        pass
+    except Exception as e:
+        API_STATUS_MSG = str(e)
     return matches
 
 def get_standings_map(comp_code):
@@ -91,7 +95,7 @@ def send_email(html_body):
 def main():
     matches = get_today_matches()
     if not matches:
-        send_email(f"<p>Nessuna partita in programma oggi ({TODAY}) nei 6 campionati selezionati.</p>")
+        send_email(f"<p>Nessuna partita in programma oggi ({TODAY}) nei 6 campionati selezionati. Stato API: {API_STATUS_MSG or 'OK (0 gare oggi)'}</p>")
         return
     st_map = {code: get_standings_map(code) for code in set(m["_code"] for m in matches)}
     blocks = []
@@ -115,4 +119,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
