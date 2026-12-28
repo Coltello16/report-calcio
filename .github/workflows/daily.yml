@@ -2,9 +2,8 @@ name: Report Calcio Giornaliero
 
 on:
   schedule:
-    # Gira ogni giorno alle 07:30 UTC (08:30 ora italiana solare / 09:30 legale)
-    - cron: '30 7 * * *'
-  # Permette di avviarlo manualmente quando vuoi per fare un test
+    # Gira ogni giorno alle 11:00 UTC (12:00 ora italiana solare)
+    - cron: '0 11 * * *'
   workflow_dispatch:
 
 jobs:
