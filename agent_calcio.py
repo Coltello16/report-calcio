@@ -166,10 +166,22 @@ def send_email(html_body):
         s.sendmail(GMAIL_USER, GMAIL_USER, msg.as_string())
 
 def main():
-    fixtures = get_today_fixtures()
+    test_raw = api_get("fixtures", {"date": TODAY})
+    err_msg = test_raw.get("errors", {})
+    fixtures = []
+    for item in test_raw.get("response", []):
+        lg = item.get("league", {})
+        lid = lg.get("id")
+        if lg.get("country") == "Portugal" and ("Primeira" in lg.get("name", "") or "Liga Portugal" in lg.get("name", "")):
+            lid = 94
+        if lid in LEAGUES_CONFIG:
+            item["_league_cfg"] = LEAGUES_CONFIG[lid]
+            item["_league_id"] = lid
+            fixtures.append(item)
     if not fixtures:
-        send_email(f"<p>Nessuna partita oggi ({TODAY}) nei 6 campionati selezionati.</p>")
+        send_email(f"<p>Nessuna partita trovata per {TODAY}. Risposta tecnica API-Football: <b>{err_msg}</b> | Totale partite nel mondo lette dall'API: {len(test_raw.get('response', []))}</p>")
         return
+
     st_by_league = {lid: get_standings_map(lid) for lid in set(f["_league_id"] for f in fixtures)}
     deep = len(fixtures) <= 10
     blocks = []
