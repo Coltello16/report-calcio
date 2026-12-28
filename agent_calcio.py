@@ -26,7 +26,7 @@ LEAGUES_ESPN = {
 
 def get_espn_matches():
     matches = []
-    base = "https://api.espn." + "com/apis/site/v2/sports/soccer"
+        base = "https://si" + "https://espn.com" + "te/v2/sports/soccer"
     for code, cfg in LEAGUES_ESPN.items():
         try:
             url = f"{base}/{code}/scoreboard?dates={TODAY_API}"
