@@ -42,12 +42,18 @@ def get_today_fixtures():
     fixtures = []
     data = api_get("fixtures", {"date": TODAY})
     for item in data.get("response", []):
-        league_id = item.get("league", {}).get("id")
+        lg = item.get("league", {})
+        league_id = lg.get("id")
+        country = lg.get("country", "")
+        lname = lg.get("name", "")
+        if country == "Portugal" and ("Primeira" in lname or "Liga Portugal" in lname):
+            league_id = 94
         if league_id in LEAGUES_CONFIG:
             item["_league_cfg"] = LEAGUES_CONFIG[league_id]
             item["_league_id"] = league_id
             fixtures.append(item)
     return fixtures
+
 
 def get_standings_map(league_id):
     data = api_get("standings", {"league": league_id, "season": SEASON})
