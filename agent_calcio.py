@@ -28,7 +28,7 @@ LEAGUES_FD = {
 def get_today_matches():
     matches = []
     try:
-                res = requests.get(f"{FD_BASE}/matches", headers=FD_HEADERS, params={"date": TODAY}, timeout=20).json()
+        res = requests.get(f"{FD_BASE}/matches", headers=FD_HEADERS, params={"date": TODAY}, timeout=20).json()
         for m in res.get("matches", []):
             code = m.get("competition", {}).get("code")
             if code in LEAGUES_FD:
@@ -115,3 +115,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    
