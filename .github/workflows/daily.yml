@@ -2,7 +2,6 @@ name: Report Calcio Giornaliero
 
 on:
   schedule:
-    # Gira ogni giorno alle 11:00 UTC (12:00 ora italiana solare)
     - cron: '0 11 * * *'
   workflow_dispatch:
 
@@ -23,7 +22,7 @@ jobs:
 
       - name: Esegui analisi e invia email
         env:
-          FOOTBALL_API_KEY: ${{ secrets.FOOTBALL_API_KEY }}
+          FOOTBALL_DATA_TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
