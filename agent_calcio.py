@@ -237,3 +237,25 @@ def main():
         away_standing = st_map.get(away_id, "Classifica n.d.")
 
         injuries = get_injuries(fid)
+home_form, home_metrics = get_team_recent_games_and_stats(home_id, deep_stats=use_deep_stats)
+away_form, away_metrics = get_team_recent_games_and_stats(away_id, deep_stats=use_deep_stats)
+home_news = get_local_news(home, cfg)
+away_news = get_local_news(away, cfg)
+block = f"""
+=== {cfg['name']} | {home} vs {away} ({kickoff}) | Arbitro: {referee} ===
+Classifica {home}: {home_standing}
+Classifica {away}: {away_standing}
+Infortuni/Squalifiche: {', '.join(injuries) if injuries else 'Nessuno segnalato'}
+Ultime gare {home} (incluse coppe): {' | '.join(home_form)}
+Metriche {home}: {home_metrics}
+Ultime gare {away} (incluse coppe): {' | '.join(away_form)}
+Metriche {away}: {away_metrics}
+Stampa locale {home}: {' // '.join(home_news)}
+Stampa locale {away}: {' // '.join(away_news)}
+"""
+report_input.append(block)
+analysis_html = analyze_with_claude("\n".join(report_input))
+footer = f"Chiamate API-Football utilizzate oggi: {API_CALLS_USED}/100"
+send_email(analysis_html + footer)
+if name == "main":
+main()
