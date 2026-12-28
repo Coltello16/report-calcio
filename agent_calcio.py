@@ -7,57 +7,57 @@ import requests
 import feedparser
 import anthropic
 
+FOOTBALL_DATA_TOKEN = os.environ["FOOTBALL_DATA_TOKEN"].strip()
 ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"].strip()
 GMAIL_USER = os.environ["GMAIL_USER"].strip()
 GMAIL_APP_PASSWORD = os.environ["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
 
-TODAY_API = datetime.now(timezone.utc).strftime("%Y%m%d")
-TODAY_STR = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-HEADERS = {"User-Agent": "Mozilla/5.0"}
+TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+FD_HEADERS = {"X-Auth-Token": FOOTBALL_DATA_TOKEN}
+FD_BASE = "https://api.football-" + "data.org/v4"
 
-LEAGUES_ESPN = {
-    "ita.1": {"name": "Serie A (Italia)", "hl": "it", "gl": "IT", "ceid": "IT:it", "kw": "calcio infortuni OR squalificati OR formazione"},
-    "eng.1": {"name": "Premier League (Inghilterra)", "hl": "en-GB", "gl": "GB", "ceid": "GB:en", "kw": "football injury OR team news OR lineup"},
-    "esp.1": {"name": "La Liga (Spagna)", "hl": "es", "gl": "ES", "ceid": "ES:es", "kw": "futbol lesionados OR bajas OR alineacion"},
-    "ger.1": {"name": "Bundesliga (Germania)", "hl": "de", "gl": "DE", "ceid": "DE:de", "kw": "fussball verletzte OR ausfaelle OR aufstellung"},
-    "fra.1": {"name": "Ligue 1 (Francia)", "hl": "fr", "gl": "FR", "ceid": "FR:fr", "kw": "football blesses OR absents OR composition"},
-    "por.1": {"name": "Primeira Liga (Portogallo)", "hl": "pt-PT", "gl": "PT", "ceid": "PT:pt-150", "kw": "futebol lesoes OR baixas OR onze"},
+LEAGUES_FD = {
+    "SA":  {"name": "Serie A (Italia)", "hl": "it", "gl": "IT", "ceid": "IT:it", "kw": "calcio infortuni OR squalificati OR formazione"},
+    "PL":  {"name": "Premier League (Inghilterra)", "hl": "en-GB", "gl": "GB", "ceid": "GB:en", "kw": "football injury OR team news OR lineup"},
+    "PD":  {"name": "La Liga (Spagna)", "hl": "es", "gl": "ES", "ceid": "ES:es", "kw": "futbol lesionados OR bajas OR alineacion"},
+    "BL1": {"name": "Bundesliga (Germania)", "hl": "de", "gl": "DE", "ceid": "DE:de", "kw": "fussball verletzte OR ausfaelle OR aufstellung"},
+    "FL1": {"name": "Ligue 1 (Francia)", "hl": "fr", "gl": "FR", "ceid": "FR:fr", "kw": "football blesses OR absents OR composition"},
+    "PPL": {"name": "Primeira Liga (Portogallo)", "hl": "pt-PT", "gl": "PT", "ceid": "PT:pt-150", "kw": "futebol lesoes OR baixas OR onze"},
 }
 
-def get_espn_matches():
+def get_today_matches():
     matches = []
-    host = "si" + "te.api." + "espn." + "com"
-    base = "https://" + host + "/apis/site/v2/sports/soccer"
-    for code, cfg in LEAGUES_ESPN.items():
-        try:
-            url = f"{base}/{code}/scoreboard?dates={TODAY_API}"
-            data = requests.get(url, headers=HEADERS, timeout=20).json()
-            for ev in data.get("events", []):
-                comp = ev.get("competitions", [{}])[0]
-                competitors = comp.get("competitors", [])
-                if len(competitors) < 2:
-                    continue
-                home = next((c for c in competitors if c.get("homeAway") == "home"), competitors[0])
-                away = next((c for c in competitors if c.get("homeAway") == "away"), competitors[1])
-                odds_list = comp.get("odds", [])
-                odds_txt = odds_list[0].get("details", "Quote n.d.") if odds_list else "Quote n.d."
-                ov_un = odds_list[0].get("overUnder", "n.d.") if odds_list else "n.d."
-                matches.append({
-                    "league": cfg["name"],
-                    "cfg": cfg,
-                    "time": ev.get("date", "")[11:16] + " UTC",
-                    "status": ev.get("status", {}).get("type", {}).get("description", ""),
-                    "home": home["team"]["displayName"],
-                    "home_rec": str([r.get("summary") for r in home.get("records", [])]),
-                    "home_form": home.get("form", "n.d."),
-                    "away": away["team"]["displayName"],
-                    "away_rec": str([r.get("summary") for r in away.get("records", [])]),
-                    "away_form": away.get("form", "n.d."),
-                    "odds": f"Linea mercato: {odds_txt} | Linea Gol U/O: {ov_un}",
-                })
-        except Exception:
-            pass
+    try:
+        res = requests.get(f"{FD_BASE}/matches", headers=FD_HEADERS, params={"dateFrom": TODAY, "dateTo": TODAY}, timeout=20).json()
+        for m in res.get("matches", []):
+            code = m.get("competition", {}).get("code")
+            if code in LEAGUES_FD:
+                m["_cfg"] = LEAGUES_FD[code]
+                m["_code"] = code
+                matches.append(m)
+    except Exception:
+        pass
     return matches
+
+def get_standings_map(comp_code):
+    s_map = {}
+    try:
+        res = requests.get(f"{FD_BASE}/competitions/{comp_code}/standings", headers=FD_HEADERS, timeout=20).json()
+        tables = res.get("standings", [])
+        tot = next((t["table"] for t in tables if t["type"] == "TOTAL"), [])
+        hom = {r["team"]["id"]: r for r in next((t["table"] for t in tables if t["type"] == "HOME"), [])}
+        awy = {r["team"]["id"]: r for r in next((t["table"] for t in tables if t["type"] == "AWAY"), [])}
+        for r in tot:
+            tid = r["team"]["id"]
+            hr, ar = hom.get(tid, {}), awy.get(tid, {})
+            s_map[tid] = (
+                f"Pos:{r['position']}° ({r['points']}pt, Forma:{r.get('form','')}) | "
+                f"Casa:{hr.get('won',0)}V-{hr.get('draw',0)}N-{hr.get('lost',0)}P (GF:{hr.get('goalsFor',0)}/GS:{hr.get('goalsAgainst',0)}) | "
+                f"Fuori:{ar.get('won',0)}V-{ar.get('draw',0)}N-{ar.get('lost',0)}P (GF:{ar.get('goalsFor',0)}/GS:{ar.get('goalsAgainst',0)})"
+            )
+    except Exception:
+        pass
+    return s_map
 
 def get_local_news(team_name, cfg):
     q = requests.utils.quote(f"{team_name} {cfg['kw']}")
@@ -66,20 +66,20 @@ def get_local_news(team_name, cfg):
 def analyze_with_claude(raw_data):
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
     prompt = (
-        f"Sei un analista quantitativo professionista di calcio. Analizza le partite di oggi ({TODAY_STR}) SOLO dai dati reali forniti sotto.\n"
+        f"Sei un analista quantitativo professionista di calcio. Analizza le partite di oggi ({TODAY}) SOLO dai dati reali forniti sotto.\n"
         "REGOLE DI PESO:\n"
-        "- 45% Rendimento stagionale puro Casa vs Trasferta e forma recente.\n"
-        "- 30% Controllo di Realta tramite le Linee/Quote di Mercato fornite (evita di sopravvalutare allarmismi della stampa).\n"
-        "- 25% Assenti/infortuni reali e contesto della stampa locale tradotto in italiano.\n\n"
+        "- 50% Rendimento stagionale puro Casa vs Trasferta (gol fatti/subiti specifici in casa e fuori) e forma recente.\n"
+        "- 30% Fattore campo, solidita difensiva/offensiva e motivazioni di classifica.\n"
+        "- 20% Stampa locale tradotta in italiano (usala SOLO per infortuni/squalifiche confermati, senza amplificare polemiche).\n\n"
         "Restituisci HTML pulito per email (no markdown) con:\n"
-        "1) Tabella principale con colonne: Orario & Lega | Partita | Linea Mercato & Gol | Rendimento Casa/Fuori | Criticita (0-100) | Lettura Esito, Gol (U/O), Corner & Cartellini.\n"
-        "2) Scheda sintetica per ogni partita con numeri Casa/Fuori, impatto infortuni reali e sintesi della stampa locale.\n\n" + raw_data
+        "1) Tabella principale con colonne: Orario & Lega | Partita | Rendimento Casa/Fuori | Indice Criticita Casa/Fuori (0-100) | Lettura Esito | Tendenza Gol (U/O & GG), Corner & Cartellini.\n"
+        "2) Scheda sintetica per partita con confronto numeri Casa vs Fuori e sintesi infortuni/news locali.\n\n" + raw_data
     )
     return client.messages.create(model="claude-sonnet-4-6", max_tokens=4000, messages=[{"role": "user", "content": prompt}]).content[0].text
 
 def send_email(html_body):
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"Report Calcio Multi-Lega (Casa/Fuori + Quote + News) - {TODAY_STR}"
+    msg["Subject"] = f"Report Calcio Multi-Lega (Casa/Fuori + News Locali) - {TODAY}"
     msg["From"] = GMAIL_USER
     msg["To"] = GMAIL_USER
     msg.attach(MIMEText(html_body, "html"))
@@ -89,21 +89,27 @@ def send_email(html_body):
         s.sendmail(GMAIL_USER, GMAIL_USER, msg.as_string())
 
 def main():
-    matches = get_espn_matches()
+    matches = get_today_matches()
     if not matches:
-        send_email(f"<p>Nessuna partita in programma oggi ({TODAY_STR}) nei 6 campionati selezionati.</p>")
+        send_email(f"<p>Nessuna partita in programma oggi ({TODAY}) nei 6 campionati selezionati.</p>")
         return
+    st_map = {code: get_standings_map(code) for code in set(m["_code"] for m in matches)}
     blocks = []
     for m in matches:
-        hn = get_local_news(m["home"], m["cfg"])
-        an = get_local_news(m["away"], m["cfg"])
+        cfg, code = m["_cfg"], m["_code"]
+        home = m["homeTeam"]["name"]
+        hid = m["homeTeam"]["id"]
+        away = m["awayTeam"]["name"]
+        aid = m["awayTeam"]["id"]
+        kickoff = m.get("utcDate", "")[11:16] + " UTC"
+        hn = get_local_news(home, cfg)
+        an = get_local_news(away, cfg)
         blocks.append(
-            f"=== {m['league']} | {m['home']} vs {m['away']} ({m['time']} - Stato: {m['status']}) ===\n"
-            f"{m['odds']}\n"
-            f"Record {m['home']} (Totale/Casa/Fuori): {m['home_rec']} | Forma: {m['home_form']}\n"
-            f"Record {m['away']} (Totale/Casa/Fuori): {m['away_rec']} | Forma: {m['away_form']}\n"
-            f"Stampa locale {m['home']}: {' // '.join(hn)}\n"
-            f"Stampa locale {m['away']}: {' // '.join(an)}\n"
+            f"=== {cfg['name']} | {home} vs {away} ({kickoff}) ===\n"
+            f"Rendimento {home}: {st_map.get(code, {}).get(hid, 'n.d.')}\n"
+            f"Rendimento {away}: {st_map.get(code, {}).get(aid, 'n.d.')}\n"
+            f"Stampa locale {home}: {' // '.join(hn)}\n"
+            f"Stampa locale {away}: {' // '.join(an)}\n"
         )
     send_email(analyze_with_claude("\n".join(blocks)))
 
