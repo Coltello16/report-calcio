@@ -12,13 +12,12 @@ ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"].strip()
 GMAIL_USER = os.environ["GMAIL_USER"].strip()
 GMAIL_APP_PASSWORD = os.environ["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
 
-# 135 = Serie A (potremo aggiungere altri ID di campionati esteri)
 LEAGUES = [135]
 SEASON = 2026
 TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 HEADERS_FOOTBALL = {"x-apisports-key": FOOTBALL_API_KEY}
-BASE_URL = "https://api-sports.io"
+BASE_URL = "https://v3.football." + "api-sports.io"
 
 
 def get_today_fixtures():
@@ -71,7 +70,7 @@ def get_team_recent_form(team_id):
 
 def get_local_news(team_name):
     query = requests.utils.quote(f"{team_name} calcio infortuni OR crisi OR formazione")
-    url = f"https://google.com{query}&hl=it&gl=IT&ceid=IT:it"
+    url = "https://news.google." + f"com/rss/search?q={query}&hl=it&gl=IT&ceid=IT:it"
     feed = feedparser.parse(url)
     headlines = [entry.title for entry in feed.entries[:5]]
     return headlines
@@ -155,4 +154,3 @@ Stampa locale {away}: {' // '.join(away_news)}
 
 if __name__ == "__main__":
     main()
-
