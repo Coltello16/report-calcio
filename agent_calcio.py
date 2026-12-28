@@ -37,13 +37,13 @@ def api_get(endpoint, params):
         return requests.get(f"{BASE_URL}/{endpoint}", headers=HEADERS_FOOTBALL, params=params, timeout=20).json()
     except Exception:
         return {}
-
 def get_today_fixtures():
     fixtures = []
-    for league_id, cfg in LEAGUES_CONFIG.items():
-        data = api_get("fixtures", {"date": TODAY, "league": league_id, "season": SEASON})
-        for item in data.get("response", []):
-            item["_league_cfg"] = cfg
+    data = api_get("fixtures", {"date": TODAY})
+    for item in data.get("response", []):
+        league_id = item.get("league", {}).get("id")
+        if league_id in LEAGUES_CONFIG:
+            item["_league_cfg"] = LEAGUES_CONFIG[league_id]
             item["_league_id"] = league_id
             fixtures.append(item)
     return fixtures
