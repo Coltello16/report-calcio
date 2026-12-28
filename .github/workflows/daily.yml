@@ -1,0 +1,31 @@
+name: Report Calcio Giornaliero
+
+on:
+  schedule:
+    # Gira ogni giorno alle 07:30 UTC (08:30 ora italiana solare / 09:30 legale)
+    - cron: '30 7 * * *'
+  # Permette di avviarlo manualmente quando vuoi per fare un test
+  workflow_dispatch:
+
+jobs:
+  run-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scarica codice
+        uses: actions/checkout@v4
+
+      - name: Imposta Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Installa librerie
+        run: pip install -r requirements.txt
+
+      - name: Esegui analisi e invia email
+        env:
+          FOOTBALL_API_KEY: ${{ secrets.FOOTBALL_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: python agent_calcio.py
