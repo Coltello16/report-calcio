@@ -26,7 +26,8 @@ LEAGUES_ESPN = {
 
 def get_espn_matches():
     matches = []
-        base = "https://si" + "https://espn.com" + "te/v2/sports/soccer"
+    host = "si" + "te.api." + "espn." + "com"
+    base = "https://" + host + "/apis/site/v2/sports/soccer"
     for code, cfg in LEAGUES_ESPN.items():
         try:
             url = f"{base}/{code}/scoreboard?dates={TODAY_API}"
@@ -60,7 +61,7 @@ def get_espn_matches():
 
 def get_local_news(team_name, cfg):
     q = requests.utils.quote(f"{team_name} {cfg['kw']}")
-    url = "https://news.google." + f"com/rss/search?q={q}&hl={cfg['hl']}&gl={cfg['gl']}&ceid={cfg['ceid']}"
+    url = "https://news." + "google." + f"com/rss/search?q={q}&hl={cfg['hl']}&gl={cfg['gl']}&ceid={cfg['ceid']}"
     return [e.title for e in feedparser.parse(url).entries[:5]]
 def analyze_with_claude(raw_data):
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
@@ -82,7 +83,8 @@ def send_email(html_body):
     msg["From"] = GMAIL_USER
     msg["To"] = GMAIL_USER
     msg.attach(MIMEText(html_body, "html"))
-    with smtplib.SMTP_SSL("smtp." + "gmail.com", 465) as s:
+    smtp_host = "smtp." + "gmail." + "com"
+    with smtplib.SMTP_SSL(smtp_host, 465) as s:
         s.login(GMAIL_USER, GMAIL_APP_PASSWORD)
         s.sendmail(GMAIL_USER, GMAIL_USER, msg.as_string())
 
@@ -101,7 +103,7 @@ def main():
             f"Record {m['home']} (Totale/Casa/Fuori): {m['home_rec']} | Forma: {m['home_form']}\n"
             f"Record {m['away']} (Totale/Casa/Fuori): {m['away_rec']} | Forma: {m['away_form']}\n"
             f"Stampa locale {m['home']}: {' // '.join(hn)}\n"
-            f"Stampa locale {m['away']}: {' // '.join(an)}\n"
+            f"Stampa locale {away}: {' // '.join(an)}\n"
         )
     send_email(analyze_with_claude("\n".join(blocks)))
 
