@@ -12,7 +12,6 @@ ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"].strip()
 GMAIL_USER = os.environ["GMAIL_USER"].strip()
 GMAIL_APP_PASSWORD = os.environ["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
 
-# Configurazione dei 6 campionati con ricerca stampa nella lingua locale del paese
 LEAGUES_CONFIG = {
     135: {"name": "Serie A (Italia)", "hl": "it", "gl": "IT", "ceid": "IT:it", "kw": "calcio infortuni OR crisi OR formazione"},
     39:  {"name": "Premier League (Inghilterra)", "hl": "en-GB", "gl": "GB", "ceid": "GB:en", "kw": "football injury OR crisis OR lineup"},
@@ -24,14 +23,10 @@ LEAGUES_CONFIG = {
 
 SEASON = 2026
 TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-
 HEADERS_FOOTBALL = {"x-apisports-key": FOOTBALL_API_KEY}
 BASE_URL = "https://v3.football." + "api-sports.io"
-
-# Contatore chiamate API per non superare il tetto gratuito giornaliero (100/giorno)
 API_CALLS_USED = 0
 MAX_API_CALLS = 88
-
 
 def api_get(endpoint, params):
     global API_CALLS_USED
@@ -39,16 +34,9 @@ def api_get(endpoint, params):
         return {}
     API_CALLS_USED += 1
     try:
-        res = requests.get(
-            f"{BASE_URL}/{endpoint}",
-            headers=HEADERS_FOOTBALL,
-            params=params,
-            timeout=20,
-        )
-        return res.json()
+        return requests.get(f"{BASE_URL}/{endpoint}", headers=HEADERS_FOOTBALL, params=params, timeout=20).json()
     except Exception:
         return {}
-
 
 def get_today_fixtures():
     fixtures = []
@@ -60,136 +48,61 @@ def get_today_fixtures():
             fixtures.append(item)
     return fixtures
 
-
 def get_standings_map(league_id):
     data = api_get("standings", {"league": league_id, "season": SEASON})
     standings_map = {}
     try:
-        table = data["response"][0]["league"]["standings"][0]
-        for row in table:
+        for row in data["response"][0]["league"]["standings"][0]:
             tid = row["team"]["id"]
-            rank = row["rank"]
-            pts = row["points"]
-            form = row.get("form", "")
-            gf = row["all"]["goals"]["for"]
-            ga = row["all"]["goals"]["against"]
-            standings_map[tid] = f"Pos: {rank}° ({pts} pt, GF:{gf}/GS:{ga}, Forma:{form})"
+            standings_map[tid] = f"Pos: {row['rank']}° ({row['points']} pt, GF:{row['all']['goals']['for']}/GS:{row['all']['goals']['against']}, Forma:{row.get('form', '')})"
     except Exception:
         pass
     return standings_map
 
-
 def get_injuries(fixture_id):
     data = api_get("injuries", {"fixture": fixture_id})
-    injuries = []
-    for item in data.get("response", []):
-        player = item["player"]["name"]
-        team = item["team"]["name"]
-        reason = item["player"].get("reason", "Indisponibile")
-        injuries.append(f"{team}: {player} ({reason})")
-    return injuries
-
-
+    return [f"{i['team']['name']}: {i['player']['name']} ({i['player'].get('reason', 'Indisponibile')})" for i in data.get("response", [])]
 def get_team_recent_games_and_stats(team_id, deep_stats=True):
-    data = api_get("fixtures", {"team": team_id, "last": 4})
-    games = data.get("response", [])
+    games = api_get("fixtures", {"team": team_id, "last": 4}).get("response", [])
     summary = []
-    stats_accum = {"corners": [], "yellow": [], "red": [], "fouls": [], "xg": [], "shots": []}
-
+    st = {"corners": [], "yellow": [], "red": [], "fouls": [], "xg": [], "shots": []}
     for idx, f in enumerate(games):
         fid = f["fixture"]["id"]
-        comp = f["league"]["name"]
-        home = f["teams"]["home"]["name"]
-        away = f["teams"]["away"]["name"]
-        gh = f["goals"]["home"]
-        ga = f["goals"]["away"]
-        date = f["fixture"]["date"][:10]
-        summary.append(f"{date} [{comp}] {home} {gh}-{ga} {away}")
-
-        # Scarica statistiche avanzate (xG, corner, cartellini, falli) sulle ultime 2 gare se c'è budget API
+        summary.append(f"{f['fixture']['date'][:10]} [{f['league']['name']}] {f['teams']['home']['name']} {f['goals']['home']}-{f['goals']['away']} {f['teams']['away']['name']}")
         if deep_stats and idx < 2 and API_CALLS_USED < MAX_API_CALLS:
-            st_data = api_get("fixtures/statistics", {"fixture": fid, "team": team_id})
-            for team_st in st_data.get("response", []):
+            for team_st in api_get("fixtures/statistics", {"fixture": fid, "team": team_id}).get("response", []):
                 for s in team_st.get("statistics", []):
-                    stype = s.get("type", "")
                     val = s.get("value")
                     if val is None:
                         continue
                     try:
-                        if stype == "Corner Kicks":
-                            stats_accum["corners"].append(float(val))
-                        elif stype == "Yellow Cards":
-                            stats_accum["yellow"].append(float(val))
-                        elif stype == "Red Cards":
-                            stats_accum["red"].append(float(val))
-                        elif stype == "Fouls":
-                            stats_accum["fouls"].append(float(val))
-                        elif stype == "expected_goals":
-                            stats_accum["xg"].append(float(val))
-                        elif stype == "Total Shots":
-                            stats_accum["shots"].append(float(val))
+                        t = s.get("type", "")
+                        if t == "Corner Kicks": st["corners"].append(float(val))
+                        elif t == "Yellow Cards": st["yellow"].append(float(val))
+                        elif t == "Red Cards": st["red"].append(float(val))
+                        elif t == "Fouls": st["fouls"].append(float(val))
+                        elif t == "expected_goals": st["xg"].append(float(val))
+                        elif t == "Total Shots": st["shots"].append(float(val))
                     except Exception:
                         pass
-
-    def avg(lst):
-        return f"{sum(lst)/len(lst):.1f}" if lst else "n.d."
-
-    metrics_str = (
-        f"Media ultime gare -> xG: {avg(stats_accum['xg'])}, Tiri: {avg(stats_accum['shots'])}, "
-        f"Corner: {avg(stats_accum['corners'])}, Falli: {avg(stats_accum['fouls'])}, "
-        f"Gialli: {avg(stats_accum['yellow'])}, Rossi: {avg(stats_accum['red'])}"
-    )
-    return summary, metrics_str
-
+    avg = lambda l: f"{sum(l)/len(l):.1f}" if l else "n.d."
+    return summary, f"xG:{avg(st['xg'])}, Tiri:{avg(st['shots'])}, Corner:{avg(st['corners'])}, Falli:{avg(st['fouls'])}, Gialli:{avg(st['yellow'])}, Rossi:{avg(st['red'])}"
 
 def get_local_news(team_name, cfg):
-    query = requests.utils.quote(f"{team_name} {cfg['kw']}")
-    url = (
-        "https://news.google."
-        + f"com/rss/search?q={query}&hl={cfg['hl']}&gl={cfg['gl']}&ceid={cfg['ceid']}"
-    )
-    feed = feedparser.parse(url)
-    headlines = [entry.title for entry in feed.entries[:5]]
-    return headlines
+    q = requests.utils.quote(f"{team_name} {cfg['kw']}")
+    url = "https://news.google." + f"com/rss/search?q={q}&hl={cfg['hl']}&gl={cfg['gl']}&ceid={cfg['ceid']}"
+    return [e.title for e in feedparser.parse(url).entries[:5]]
 
-
-def analyze_with_claude(raw_matches_data):
+def analyze_with_claude(raw_data):
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
-    prompt = f"""
-Sei un analista sportivo professionista specializzato in dati calcistici avanzati, gestione rosa, disciplina arbitrale e stampa locale internazionale.
-Analizza le partite di oggi ({TODAY}) basandoti ESCLUSIVAMENTE sui dati reali forniti qui sotto (non inventare infortuni, statistiche o notizie non presenti nei dati).
-
-Per ciascuna partita valuta:
-1. Indice di Criticità Squadra (0-100, dove 100 = massima emergenza) pesando:
-   - 30% Deficit rosa e impatto degli infortuni/squalifiche
-   - 25% Fatica e impegni ravvicinati extra-campionato/coppe
-   - 20% Fattore campo e classifica/motivazioni reali
-   - 15% Problemi interni/societari o spogliatoio
-   - 10% Clima e sentiment della stampa locale (traducendo per me i punti chiave dai giornali esteri)
-2. Tendenze sui 4 mercati richiesti (in chiave puramente statistica e di lettura gara, senza garantire esiti):
-   - Sviluppo Gara & Esito (equilibrio, vantaggio campo, emergenze)
-   - Gol / Under-Over (incrociando xG, gol fatti/subiti e assenze offensive/difensive)
-   - Calci d'Angolo / Corner (incrociando media corner, tiri e atteggiamento tattico)
-   - Cartellini & Disciplina (incrociando arbitro designato, falli medi, gialli/rossi e tensione classifica/derby)
-
-Restituisci il risultato in HTML pulito, ben formattato e leggibile da email (senza blocchi markdown), strutturato così:
-- Una tabella principale con bordi leggeri e colonne:
-  Partita & Arbitro | Criticità Casa / Trasferta | Lettura Sviluppo Gara | Tendenza Gol (U/O) | Tendenza Corner | Tendenza Cartellini
-- Subito sotto la tabella, una scheda sintetica per ogni partita con:
-  * Assenti principali e impatto tattico
-  * Stanchezza / coppe e motivazioni di classifica
-  * Sintesi in italiano di ciò che dice la stampa locale del paese
-
-DATI RACCOLTI OGGI:
-{raw_matches_data}
-"""
-    message = client.messages.create(
-        model="claude-sonnet-4-6",
-        max_tokens=4000,
-        messages=[{"role": "user", "content": prompt}],
+    prompt = (
+        f"Analista calcistico: analizza le gare di oggi ({TODAY}) SOLO dai dati forniti. "
+        "Calcola Indice Criticita (0-100) pesando: 30% infortuni/rosa, 25% fatica/coppe, 20% campo/classifica, 15% crisi interne, 10% stampa locale. "
+        "Restituisci HTML pulito per email (no markdown) con: "
+        "1) Tabella: Partita & Arbitro | Criticita Casa/Trasferta | Sviluppo Gara & Esito | Tendenza Gol (U/O) | Tendenza Corner | Tendenza Cartellini. "
+        "2) Scheda sintetica per gara con assenti, fatica/motivazioni e sintesi in italiano della stampa locale.\n\n" + raw_data
     )
-    return message.content[0].text
-
+    return client.messages.create(model="claude-sonnet-4-6", max_tokens=4000, messages=[{"role": "user", "content": prompt}]).content[0].text
 
 def send_email(html_body):
     msg = MIMEMultipart("alternative")
@@ -197,65 +110,32 @@ def send_email(html_body):
     msg["From"] = GMAIL_USER
     msg["To"] = GMAIL_USER
     msg.attach(MIMEText(html_body, "html"))
-
-    smtp_host = "smtp." + "gmail.com"
-    with smtplib.SMTP_SSL(smtp_host, 465) as server:
-        server.login(GMAIL_USER, GMAIL_APP_PASSWORD)
-        server.sendmail(GMAIL_USER, GMAIL_USER, msg.as_string())
-
+    with smtplib.SMTP_SSL("smtp." + "gmail.com", 465) as s:
+        s.login(GMAIL_USER, GMAIL_APP_PASSWORD)
+        s.sendmail(GMAIL_USER, GMAIL_USER, msg.as_string())
 
 def main():
     fixtures = get_today_fixtures()
     if not fixtures:
-        send_email(
-            f"<p>Nessuna partita in programma oggi ({TODAY}) nei 6 campionati selezionati "
-            f"(Serie A, Premier League, La Liga, Bundesliga, Ligue 1, Primeira Liga).</p>"
-        )
+        send_email(f"<p>Nessuna partita oggi ({TODAY}) nei 6 campionati selezionati.</p>")
         return
-
-    # Scarica le classifiche solo per i campionati che giocano oggi
-    active_leagues = set(f["_league_id"] for f in fixtures)
-    standings_by_league = {lid: get_standings_map(lid) for lid in active_leagues}
-
-    # Attiva le statistiche profonde se ci sono fino a 12 partite oggi
-    use_deep_stats = len(fixtures) <= 12
-
-    report_input = []
+    st_by_league = {lid: get_standings_map(lid) for lid in set(f["_league_id"] for f in fixtures)}
+    deep = len(fixtures) <= 12
+    blocks = []
     for f in fixtures:
-        fid = f["fixture"]["id"]
-        referee = f["fixture"].get("referee") or "Non ancora designato"
-        kickoff = f["fixture"]["date"][11:16] + " UTC"
-        home = f["teams"]["home"]["name"]
-        home_id = f["teams"]["home"]["id"]
-        away = f["teams"]["away"]["name"]
-        away_id = f["teams"]["away"]["id"]
-        lid = f["_league_id"]
-        cfg = f["_league_cfg"]
+        fid, lid, cfg = f["fixture"]["id"], f["_league_id"], f["_league_cfg"]
+        h, hid = f["teams"]["home"]["name"], f["teams"]["home"]["id"]
+        a, aid = f["teams"]["away"]["name"], f["teams"]["away"]["id"]
+        hf, hm = get_team_recent_games_and_stats(hid, deep)
+        af, am = get_team_recent_games_and_stats(aid, deep)
+        blocks.append(
+            f"=== {cfg['name']} | {h} vs {a} | Arb: {f['fixture'].get('referee') or 'n.d.'} ===\n"
+            f"Classifica: {h} ({st_by_league.get(lid, {}).get(hid, 'n.d.')}) vs {a} ({st_by_league.get(lid, {}).get(aid, 'n.d.')})\n"
+            f"Assenti: {', '.join(get_injuries(fid)) or 'Nessuno'}\n"
+            f"Ultime {h}: {' | '.join(hf)} | Stats: {hm}\nUltime {a}: {' | '.join(af)} | Stats: {am}\n"
+            f"News {h}: {' // '.join(get_local_news(h, cfg))}\nNews {a}: {' // '.join(get_local_news(a, cfg))}\n"
+        )
+    send_email(analyze_with_claude("\n".join(blocks)) + f"<hr><small>API usate: {API_CALLS_USED}/100</small>")
 
-        st_map = standings_by_league.get(lid, {})
-        home_standing = st_map.get(home_id, "Classifica n.d.")
-        away_standing = st_map.get(away_id, "Classifica n.d.")
-
-        injuries = get_injuries(fid)
-home_form, home_metrics = get_team_recent_games_and_stats(home_id, deep_stats=use_deep_stats)
-away_form, away_metrics = get_team_recent_games_and_stats(away_id, deep_stats=use_deep_stats)
-home_news = get_local_news(home, cfg)
-away_news = get_local_news(away, cfg)
-block = f"""
-=== {cfg['name']} | {home} vs {away} ({kickoff}) | Arbitro: {referee} ===
-Classifica {home}: {home_standing}
-Classifica {away}: {away_standing}
-Infortuni/Squalifiche: {', '.join(injuries) if injuries else 'Nessuno segnalato'}
-Ultime gare {home} (incluse coppe): {' | '.join(home_form)}
-Metriche {home}: {home_metrics}
-Ultime gare {away} (incluse coppe): {' | '.join(away_form)}
-Metriche {away}: {away_metrics}
-Stampa locale {home}: {' // '.join(home_news)}
-Stampa locale {away}: {' // '.join(away_news)}
-"""
-report_input.append(block)
-analysis_html = analyze_with_claude("\n".join(report_input))
-footer = f"Chiamate API-Football utilizzate oggi: {API_CALLS_USED}/100"
-send_email(analysis_html + footer)
-if name == "main":
-main()
+if __name__ == "__main__":
+    main()
