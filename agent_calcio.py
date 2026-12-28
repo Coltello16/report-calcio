@@ -12,7 +12,7 @@ ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"].strip()
 GMAIL_USER = os.environ["GMAIL_USER"].strip()
 GMAIL_APP_PASSWORD = os.environ["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
 
-# Campionati da monitorare (135 = Serie A, 39 = Premier League, 140 = La Liga, 78 = Bundesliga)
+# 135 = Serie A (potremo aggiungere altri ID di campionati esteri)
 LEAGUES = [135]
 SEASON = 2026
 TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -83,14 +83,14 @@ def analyze_with_claude(raw_matches_data):
 Sei un analista sportivo esperto di dati calcistici, gestione rosa e stampa locale.
 Analizza le partite di oggi ({TODAY}) basandoti ESCLUSIVAMENTE sui dati reali forniti qui sotto (non inventare infortuni o notizie assenti).
 
-Calcola per ciascuna squadra un **Indice di Criticità (0-100, dove 100 = massima emergenza)** pesando:
+Calcola per ciascuna squadra un Indice di Criticità (0-100, dove 100 = massima emergenza) pesando:
 - 30% Deficit rosa e infortuni/squalifiche
 - 25% Fatica e impegni extra-campionato/coppe ravvicinati
 - 20% Fattore campo e andamento recente casa/trasferta
 - 15% Problemi interni/societari o spogliatoio
 - 10% Clima e sentiment della stampa locale
 
-Restituisci il risultato in **HTML pulito** (senza blocchi markdown ```html) con:
+Restituisci il risultato in HTML pulito (senza blocchi markdown) con:
 1. Una tabella riassuntiva con colonne: Partita | Criticità Casa (0-100) | Criticità Trasferta (0-100) | Fattore Chiave | Lettura Tecnica dello Sviluppo Gara.
 2. Sotto la tabella, un breve elenco puntato con i dettagli più rilevanti su infortuni, stanchezza da coppe e clima stampa locale per ogni match.
 
@@ -112,7 +112,8 @@ def send_email(html_body):
     msg["To"] = GMAIL_USER
     msg.attach(MIMEText(html_body, "html"))
 
-    with smtplib.SMTP_SSL("https://gmail.com", 465) as server:
+    smtp_host = "smtp." + "gmail.com"
+    with smtplib.SMTP_SSL(smtp_host, 465) as server:
         server.login(GMAIL_USER, GMAIL_APP_PASSWORD)
         server.sendmail(GMAIL_USER, GMAIL_USER, msg.as_string())
 
@@ -154,4 +155,4 @@ Stampa locale {away}: {' // '.join(away_news)}
 
 if __name__ == "__main__":
     main()
-  
+
