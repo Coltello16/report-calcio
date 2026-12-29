@@ -21,7 +21,7 @@ TODAY_STR = NOW_ROME.strftime("%Y-%m-%d")
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 ESPN_HOST = "si" + "te.api." + "espn." + "com"
 ESPN_NBA = f"https://{ESPN_HOST}/apis/site/v2/sports/basketball/nba"
-TSDB_BASE = "https://www.thesports" + "https://db.com"
+TSDB_API = "https://www.thesports" + "db." + "com/api/v1/json/3"
 
 EU_LEAGUES_TSDB = {
     "4549": {"name": "Eurolega (Europa)", "hl": "en", "gl": "US", "ceid": "US:en", "kw": "EuroLeague injury OR roster OR out"},
@@ -103,10 +103,10 @@ def get_eu_basket_games():
     games = []
     for lid, cfg in EU_LEAGUES_TSDB.items():
         try:
-            url = f"{TSDB_BASE}/eventsday.php?d={TODAY_STR}&s=Basketball"
+            url = f"{TSDB_API}/eventsnextleague.php?id={lid}"
             data = requests.get(url, headers=HEADERS, timeout=20).json()
             for ev in data.get("events") or []:
-                if str(ev.get("idLeague")) != lid:
+                if ev.get("dateEvent") != TODAY_STR:
                     continue
                 h_name, a_name = ev.get("strHomeTeam", ""), ev.get("strAwayTeam", "")
                 games.append({
@@ -146,7 +146,9 @@ def send_email(html_body):
         s.sendmail(GMAIL_USER, GMAIL_USER, msg.as_string())
 
 def main():
-    games = get_eu_basket_games() + get_all_nba_night_games()
+    eu_games = get_eu_basket_games()
+    nba_games = get_all_nba_night_games()
+    games = eu_games + nba_games
     if not games:
         send_email(f"<p>Nessuna partita trovata per {TODAY_STR}.</p>")
         return
@@ -158,7 +160,8 @@ def main():
             f"Casa: {g['home']} ({g['home_rec']}) | B2B: {g['home_b2b']} | Info: {' // '.join(g['home_info']) or 'nessuno'}\n"
             f"Trasferta: {g['away']} ({g['away_rec']}) | B2B: {g['away_b2b']} | Info: {' // '.join(g['away_info']) or 'nessuno'}\n"
         )
-    send_email(analyze_basket("\n".join(blocks)))
+    footer = f"<hr><small>Partite lette oggi: EU={len(eu_games)} | NBA={len(nba_games)}</small>"
+    send_email(analyze_basket("\n".join(blocks)) + footer)
 
 if __name__ == "__main__":
     main()
