@@ -109,7 +109,12 @@ def analyze_basket(raw_text):
         "   - Per Eurolega, EuroCup e LBA: fattore campo (trasferte ostiche), rotazioni corte e fatica accumulata tra coppa infrasettimanale e campionato.\n"
         "3. Non inventare quote, infortuni o percentuali certe.\n\n"
         "Restituisci HTML pulito per email (no markdown) con:\n"
-        "1) Tabella principale: Competizione & Ora UTC | Match | Riferimento Linea & O/U | Fatica & Fattore Campo | Impatto Assenti Reali | Valutazione Tecnica (Esito/Handicap & Over/Under Punti).\n"
+        "1) Tabella principale con bordi leggeri e queste 7 colonne:\n"
+        "   Competizione & Ora UTC | Match | Riferimento Linea & O/U | Fatica & Fattore Campo | Impatto Assenti Reali | Livello Rischio | Valutazione Tecnica (Esito/Handicap & Over/Under Punti).\n"
+        "   Nella colonna 'Livello Rischio', classifica ogni lettura in BASSO, MEDIO o ALTO e colora la cella o il testo in HTML in modo ben visibile:\n"
+        "   - BASSO: sfondo verde chiaro (#d4edda) con testo verde scuro (#155724) in grassetto\n"
+        "   - MEDIO: sfondo giallo/arancio chiaro (#fff3cd) con testo ambra scuro (#856404) in grassetto\n"
+        "   - ALTO: sfondo rosso chiaro (#f8d7da) con testo rosso scuro (#721c24) in grassetto\n"
         "2) Sotto la tabella, evidenzia SOLO le 2-3 partite del giorno in cui fatica o assenze pesanti creano lo squilibrio tecnico piu interessante rispetto alle linee, piu una sintesi sugli infortuni chiave.\n\n" + raw_text
     )
     return client.messages.create(
@@ -117,6 +122,7 @@ def analyze_basket(raw_text):
         max_tokens=4000,
         messages=[{"role": "user", "content": prompt}],
     ).content[0].text
+
 
 
 def send_email(html_body):
