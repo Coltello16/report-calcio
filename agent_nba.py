@@ -151,7 +151,7 @@ def analyze_basket(raw_text):
         "   Colora la cella 'Rischio': BASSO (sfondo #d4edda, testo #155724), MEDIO (sfondo #fff3cd, testo #856404), ALTO (sfondo #f8d7da, testo #721c24).\n"
         "2) Sotto la tabella, evidenzia in 4-5 punti le gare migliori del giorno.\n\n" + raw_text
     )
-    return client.messages.create(model="claude-sonnet-4-6", max_tokens=8000, messages=[{"role": "user", "content": prompt}]).content[0].text
+    return client.messages.create(model="claude-sonnet-4-6", max_tokens=16000, messages=[{"role": "user", "content": prompt}]).content[0].text
 
 def send_email(html_body):
     msg = MIMEMultipart("alternative")
