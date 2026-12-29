@@ -14,24 +14,25 @@ GMAIL_APP_PASSWORD = os.environ["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
 TZ_ROME = timezone(timedelta(hours=1))
 NOW_ROME = datetime.now(TZ_ROME)
 TODAY_ESPN = NOW_ROME.strftime("%Y%m%d")
+TOMORROW_ESPN = (NOW_ROME + timedelta(days=1)).strftime("%Y%m%d")
 YESTERDAY_ESPN = (NOW_ROME - timedelta(days=1)).strftime("%Y%m%d")
 TODAY_STR = NOW_ROME.strftime("%Y-%m-%d")
 
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 ESPN_HOST = "si" + "te.api." + "espn." + "com"
-ESPN_BASKET = f"https://{ESPN_HOST}/apis/site/v2/sports/basketball"
+ESPN_NBA = f"https://{ESPN_HOST}/apis/site/v2/sports/basketball/nba"
+TSDB_BASE = "https://www.thesports" + "https://db.com"
 
-LEAGUES_BASKET = {
-    "nba": {"name": "NBA (USA)", "hl": "en", "gl": "US", "ceid": "US:en", "kw": "NBA injury report OR lineup"},
-    "euroleague": {"name": "Eurolega (Europa)", "hl": "en", "gl": "US", "ceid": "US:en", "kw": "EuroLeague injury OR roster OR out"},
-    "eurocup": {"name": "EuroCup (Europa)", "hl": "en", "gl": "US", "ceid": "US:en", "kw": "EuroCup basketball injury OR roster"},
-    "ita.1": {"name": "LBA Serie A (Italia)", "hl": "it", "gl": "IT", "ceid": "IT:it", "kw": "basket infortuni OR assenti OR quintetto"},
+EU_LEAGUES_TSDB = {
+    "4549": {"name": "Eurolega (Europa)", "hl": "en", "gl": "US", "ceid": "US:en", "kw": "EuroLeague injury OR roster OR out"},
+    "4550": {"name": "EuroCup (Europa)", "hl": "en", "gl": "US", "ceid": "US:en", "kw": "EuroCup basketball injury OR roster"},
+    "4431": {"name": "LBA Serie A (Italia)", "hl": "it", "gl": "IT", "ceid": "IT:it", "kw": "basket infortuni OR assenti OR quintetto"},
 }
 
-def get_yesterday_teams(league_slug):
+def get_nba_yesterday():
     played = set()
     try:
-        data = requests.get(f"{ESPN_BASKET}/{league_slug}/scoreboard?dates={YESTERDAY_ESPN}", headers=HEADERS, timeout=20).json()
+        data = requests.get(f"{ESPN_NBA}/scoreboard?dates={YESTERDAY_ESPN}", headers=HEADERS, timeout=20).json()
         for ev in data.get("events", []):
             for comp in ev.get("competitions", []):
                 for c in comp.get("competitors", []):
@@ -45,7 +46,7 @@ def get_yesterday_teams(league_slug):
 def get_nba_injuries(team_id):
     names = []
     try:
-        data = requests.get(f"{ESPN_BASKET}/nba/teams/{team_id}/injuries", headers=HEADERS, timeout=15).json()
+        data = requests.get(f"{ESPN_NBA}/teams/{team_id}/injuries", headers=HEADERS, timeout=15).json()
         for item in data.get("injuries", [])[:6]:
             ath = item.get("athlete", {}).get("displayName", "N/D")
             status = item.get("status", "")
@@ -58,76 +59,84 @@ def get_basket_news(team_name, cfg):
     q = requests.utils.quote(f'"{team_name}" {cfg["kw"]}')
     url = "https://news." + "google." + f"com/rss/search?q={q}&hl={cfg['hl']}&gl={cfg['gl']}&ceid={cfg['ceid']}"
     return [e.title for e in feedparser.parse(url).entries[:4]]
-def get_all_basket_games():
-    all_games = []
-    for slug, cfg in LEAGUES_BASKET.items():
-        b2b_teams = get_yesterday_teams(slug)
+def get_all_nba_night_games():
+    b2b = get_nba_yesterday()
+    games, seen = [], set()
+    for d_str in [TODAY_ESPN, TOMORROW_ESPN]:
         try:
-            data = requests.get(f"{ESPN_BASKET}/{slug}/scoreboard?dates={TODAY_ESPN}", headers=HEADERS, timeout=20).json()
+            data = requests.get(f"{ESPN_NBA}/scoreboard?dates={d_str}", headers=HEADERS, timeout=20).json()
             for ev in data.get("events", []):
+                eid = ev.get("id")
+                if eid in seen:
+                    continue
+                ev_dt = datetime.fromisoformat(ev.get("date", "").replace("Z", "+00:00")).astimezone(TZ_ROME)
+                if not (NOW_ROME.replace(hour=12, minute=0) <= ev_dt <= (NOW_ROME + timedelta(days=1)).replace(hour=8, minute=0)):
+                    continue
+                seen.add(eid)
                 comp = ev.get("competitions", [{}])[0]
                 competitors = comp.get("competitors", [])
                 if len(competitors) < 2:
                     continue
                 home = next((c for c in competitors if c.get("homeAway") == "home"), competitors[0])
                 away = next((c for c in competitors if c.get("homeAway") == "away"), competitors[1])
-                hid = str(home["team"]["id"])
-                aid = str(away["team"]["id"])
-                h_name = home["team"]["displayName"]
-                a_name = away["team"]["displayName"]
+                hid, aid = str(home["team"]["id"]), str(away["team"]["id"])
                 odds = comp.get("odds", [{}])
-                details = odds[0].get("details", "n.d.") if odds else "n.d."
-                ou = odds[0].get("overUnder", "n.d.") if odds else "n.d."
-                h_inj = get_nba_injuries(hid) if slug == "nba" else get_basket_news(h_name, cfg)
-                a_inj = get_nba_injuries(aid) if slug == "nba" else get_basket_news(a_name, cfg)
-                all_games.append({
-                    "league": cfg["name"],
-                    "time_utc": ev.get("date", "")[11:16],
-                    "home": h_name,
+                games.append({
+                    "league": "NBA (USA)",
+                    "time_it": ev_dt.strftime("%H:%M") + " IT",
+                    "home": home["team"]["displayName"],
                     "home_rec": ", ".join(r.get("summary", "") for r in home.get("records", [])) or "n.d.",
-                    "home_b2b": "SI (Giocato ieri)" if hid in b2b_teams else "NO",
-                    "home_info": h_inj,
-                    "away": a_name,
+                    "home_b2b": "SI (B2B)" if hid in b2b else "NO",
+                    "home_info": get_nba_injuries(hid),
+                    "away": away["team"]["displayName"],
                     "away_rec": ", ".join(r.get("summary", "") for r in away.get("records", [])) or "n.d.",
-                    "away_b2b": "SI (Giocato ieri)" if aid in b2b_teams else "NO",
-                    "away_info": a_inj,
-                    "details": details,
-                    "ou": ou,
+                    "away_b2b": "SI (B2B)" if aid in b2b else "NO",
+                    "away_info": get_nba_injuries(aid),
+                    "details": odds[0].get("details", "n.d.") if odds else "n.d.",
+                    "ou": odds[0].get("overUnder", "n.d.") if odds else "n.d.",
                 })
         except Exception:
             pass
-    return all_games
+    return games
+
+def get_eu_basket_games():
+    games = []
+    for lid, cfg in EU_LEAGUES_TSDB.items():
+        try:
+            url = f"{TSDB_BASE}/eventsday.php?d={TODAY_STR}&s=Basketball"
+            data = requests.get(url, headers=HEADERS, timeout=20).json()
+            for ev in data.get("events") or []:
+                if str(ev.get("idLeague")) != lid:
+                    continue
+                h_name, a_name = ev.get("strHomeTeam", ""), ev.get("strAwayTeam", "")
+                games.append({
+                    "league": cfg["name"],
+                    "time_it": (ev.get("strTime") or "")[:5] + " UTC",
+                    "home": h_name, "home_rec": "Dati lega EU", "home_b2b": "Verifica coppa",
+                    "home_info": get_basket_news(h_name, cfg),
+                    "away": a_name, "away_rec": "Dati lega EU", "away_b2b": "Verifica coppa",
+                    "away_info": get_basket_news(a_name, cfg),
+                    "details": "Linea n.d.", "ou": "n.d.",
+                })
+        except Exception:
+            pass
+    return games
 
 def analyze_basket(raw_text):
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
     prompt = (
-        f"Sei un analista quantitativo senior di basket (NBA, Eurolega, EuroCup e LBA Serie A). Valuta le partite del {TODAY_STR} SOLO dai dati reali forniti.\n\n"
-        "METODOLOGIA RIGOROSA (SENZA DOPPIO CONTEGGIO):\n"
-        "1. Usa la Linea/Handicap e il Totale Punti come RIFERIMENTO BASE del mercato (non sommarli come percentuale separata).\n"
-        "2. Cerca lo scostamento reale rispetto a quella linea valutando:\n"
-        "   - Per NBA: impatto reale del Back-to-Back (calo difensivo e rotazioni nella 2a notte), peso qualitativo degli assenti (distinguendo stelle/playmaker/centri dalle riserve) e ritmo di gioco.\n"
-        "   - Per Eurolega, EuroCup e LBA: fattore campo (trasferte ostiche), rotazioni corte e fatica accumulata tra coppa infrasettimanale e campionato.\n"
-        "3. Non inventare quote, infortuni o percentuali certe.\n\n"
+        f"Sei un analista quantitativo senior di basket (NBA, Eurolega, EuroCup e LBA Serie A). Valuta le partite del {TODAY_STR} SOLO dai dati reali forniti.\n"
+        "Usa Linea/O-U come riferimento base e valuta scostamenti reali da B2B, fatica coppe e assenze chiave.\n"
         "Restituisci HTML pulito per email (no markdown) con:\n"
-        "1) Tabella principale con bordi leggeri e queste 7 colonne:\n"
-        "   Competizione & Ora UTC | Match | Riferimento Linea & O/U | Fatica & Fattore Campo | Impatto Assenti Reali | Livello Rischio | Valutazione Tecnica (Esito/Handicap & Over/Under Punti).\n"
-        "   Nella colonna 'Livello Rischio', classifica ogni lettura in BASSO, MEDIO o ALTO e colora la cella o il testo in HTML in modo ben visibile:\n"
-        "   - BASSO: sfondo verde chiaro (#d4edda) con testo verde scuro (#155724) in grassetto\n"
-        "   - MEDIO: sfondo giallo/arancio chiaro (#fff3cd) con testo ambra scuro (#856404) in grassetto\n"
-        "   - ALTO: sfondo rosso chiaro (#f8d7da) con testo rosso scuro (#721c24) in grassetto\n"
-        "2) Sotto la tabella, evidenzia SOLO le 2-3 partite del giorno in cui fatica o assenze pesanti creano lo squilibrio tecnico piu interessante rispetto alle linee, piu una sintesi sugli infortuni chiave.\n\n" + raw_text
+        "1) Tabella: Competizione & Ora | Match | Riferimento Linea & O/U | Fatica & Fattore Campo | Impatto Assenti Reali | Livello Rischio | Valutazione Tecnica.\n"
+        "   Colora 'Livello Rischio': BASSO (#d4edda / #155724), MEDIO (#fff3cd / #856404), ALTO (#f8d7da / #721c24).\n"
+        "2) Sotto la tabella, evidenzia le 2-3 gare con lo squilibrio tecnico piu interessante.\n\n" + raw_text
     )
-    return client.messages.create(
-        model="claude-sonnet-4-6",
-        max_tokens=4000,
-        messages=[{"role": "user", "content": prompt}],
-    ).content[0].text
-
-
+    return client.messages.create(model="claude-sonnet-4-6", max_tokens=4000, messages=[{"role": "user", "content": prompt}]).content[0].text
 
 def send_email(html_body):
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"Report Basket Multi-Lega (NBA, Eurolega, EuroCup, LBA) - {TODAY_STR}"
+    msg["Subject"] = f"Report Basket Completo (NBA Notte + Eurolega + EuroCup + LBA) - {TODAY_STR}"
     msg["From"] = GMAIL_USER
     msg["To"] = GMAIL_USER
     msg.attach(MIMEText(html_body, "html"))
@@ -137,17 +146,17 @@ def send_email(html_body):
         s.sendmail(GMAIL_USER, GMAIL_USER, msg.as_string())
 
 def main():
-    games = get_all_basket_games()
+    games = get_eu_basket_games() + get_all_nba_night_games()
     if not games:
-        send_email(f"<p>Nessuna partita trovata per {TODAY_STR} tra NBA, Eurolega, EuroCup e LBA Serie A.</p>")
+        send_email(f"<p>Nessuna partita trovata per {TODAY_STR}.</p>")
         return
     blocks = []
     for g in games:
         blocks.append(
-            f"=== [{g['league']}] {g['away']} @ {g['home']} ({g['time_utc']} UTC) ===\n"
-            f"Linea: {g['details']} | Totale Punti O/U: {g['ou']}\n"
-            f"Casa: {g['home']} | Record: {g['home_rec']} | Fatica B2B: {g['home_b2b']} | Info/Assenti: {' // '.join(g['home_info']) or 'nessuno'}\n"
-            f"Trasferta: {g['away']} | Record: {g['away_rec']} | Fatica B2B: {g['away_b2b']} | Info/Assenti: {' // '.join(g['away_info']) or 'nessuno'}\n"
+            f"=== [{g['league']}] {g['away']} @ {g['home']} ({g['time_it']}) ===\n"
+            f"Linea: {g['details']} | O/U: {g['ou']}\n"
+            f"Casa: {g['home']} ({g['home_rec']}) | B2B: {g['home_b2b']} | Info: {' // '.join(g['home_info']) or 'nessuno'}\n"
+            f"Trasferta: {g['away']} ({g['away_rec']}) | B2B: {g['away_b2b']} | Info: {' // '.join(g['away_info']) or 'nessuno'}\n"
         )
     send_email(analyze_basket("\n".join(blocks)))
 
