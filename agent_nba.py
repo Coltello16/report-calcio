@@ -101,17 +101,23 @@ def get_all_basket_games():
 def analyze_basket(raw_text):
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
     prompt = (
-        f"Sei un analista quantitativo di basket (NBA, Eurolega, EuroCup e LBA Serie A). Valuta le partite del {TODAY_STR} SOLO dai dati forniti.\n"
-        "Pesatura: 45% rendimento stagionale Casa/Fuori e fatica (Back-to-Back o doppio turno), 35% assenze/infortuni reali, 20% linee punti/handicap.\n"
-        "Non inventare quote o esiti certi. Restituisci HTML pulito per email (no markdown) con:\n"
-        "1) Tabella unica ordinata per competizione: Competizione & Ora UTC | Match | Fatica / B2B | Linea & Totale Punti | Indice Vantaggio/Rischio | Lettura Tecnica (Esito & Over/Under Punti).\n"
-        "2) Sotto la tabella, breve scheda sugli infortuni piu pesanti e le notizie rilevanti per NBA, coppe europee e LBA.\n\n" + raw_text
+        f"Sei un analista quantitativo senior di basket (NBA, Eurolega, EuroCup e LBA Serie A). Valuta le partite del {TODAY_STR} SOLO dai dati reali forniti.\n\n"
+        "METODOLOGIA RIGOROSA (SENZA DOPPIO CONTEGGIO):\n"
+        "1. Usa la Linea/Handicap e il Totale Punti come RIFERIMENTO BASE del mercato (non sommarli come percentuale separata).\n"
+        "2. Cerca lo scostamento reale rispetto a quella linea valutando:\n"
+        "   - Per NBA: impatto reale del Back-to-Back (calo difensivo e rotazioni nella 2a notte), peso qualitativo degli assenti (distinguendo stelle/playmaker/centri dalle riserve) e ritmo di gioco.\n"
+        "   - Per Eurolega, EuroCup e LBA: fattore campo (trasferte ostiche), rotazioni corte e fatica accumulata tra coppa infrasettimanale e campionato.\n"
+        "3. Non inventare quote, infortuni o percentuali certe.\n\n"
+        "Restituisci HTML pulito per email (no markdown) con:\n"
+        "1) Tabella principale: Competizione & Ora UTC | Match | Riferimento Linea & O/U | Fatica & Fattore Campo | Impatto Assenti Reali | Valutazione Tecnica (Esito/Handicap & Over/Under Punti).\n"
+        "2) Sotto la tabella, evidenzia SOLO le 2-3 partite del giorno in cui fatica o assenze pesanti creano lo squilibrio tecnico piu interessante rispetto alle linee, piu una sintesi sugli infortuni chiave.\n\n" + raw_text
     )
     return client.messages.create(
         model="claude-sonnet-4-6",
         max_tokens=4000,
         messages=[{"role": "user", "content": prompt}],
     ).content[0].text
+
 
 def send_email(html_body):
     msg = MIMEMultipart("alternative")
