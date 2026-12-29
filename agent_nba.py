@@ -1,5 +1,6 @@
 import os
 import smtplib
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -17,17 +18,12 @@ TODAY_ESPN = NOW_ROME.strftime("%Y%m%d")
 TOMORROW_ESPN = (NOW_ROME + timedelta(days=1)).strftime("%Y%m%d")
 YESTERDAY_ESPN = (NOW_ROME - timedelta(days=1)).strftime("%Y%m%d")
 TODAY_STR = NOW_ROME.strftime("%Y-%m-%d")
+TODAY_EL = NOW_ROME.strftime("%b %d, %Y").upper()
 
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 ESPN_HOST = "si" + "te.api." + "espn." + "com"
 ESPN_NBA = f"https://{ESPN_HOST}/apis/site/v2/sports/basketball/nba"
-TSDB_API = "https://www.thesports" + "db." + "com/api/v1/json/3"
-
-EU_LEAGUES_TSDB = {
-    "4549": {"name": "Eurolega (Europa)", "hl": "en", "gl": "US", "ceid": "US:en", "kw": "EuroLeague injury OR roster OR out"},
-    "4550": {"name": "EuroCup (Europa)", "hl": "en", "gl": "US", "ceid": "US:en", "kw": "EuroCup basketball injury OR roster"},
-    "4431": {"name": "LBA Serie A (Italia)", "hl": "it", "gl": "IT", "ceid": "IT:it", "kw": "basket infortuni OR assenti OR quintetto"},
-}
+EL_HOST = "api-live." + "euroleague." + "net"
 
 def get_nba_yesterday():
     played = set()
@@ -55,9 +51,9 @@ def get_nba_injuries(team_id):
         pass
     return names
 
-def get_basket_news(team_name, cfg):
-    q = requests.utils.quote(f'"{team_name}" {cfg["kw"]}')
-    url = "https://news." + "google." + f"com/rss/search?q={q}&hl={cfg['hl']}&gl={cfg['gl']}&ceid={cfg['ceid']}"
+def get_basket_news(team_name, kw, hl="en", gl="US", ceid="US:en"):
+    q = requests.utils.quote(f'"{team_name}" {kw}')
+    url = "https://news." + "google." + f"com/rss/search?q={q}&hl={hl}&gl={gl}&ceid={ceid}"
     return [e.title for e in feedparser.parse(url).entries[:4]]
 def get_all_nba_night_games():
     b2b = get_nba_yesterday()
@@ -99,23 +95,28 @@ def get_all_nba_night_games():
             pass
     return games
 
-def get_eu_basket_games():
+def get_euroleague_official_games():
     games = []
-    for lid, cfg in EU_LEAGUES_TSDB.items():
+    comps = [("E", "Eurolega (Europa)", "EuroLeague injury OR out"), ("U", "EuroCup (Europa)", "EuroCup injury OR out")]
+    for code, label, kw in comps:
         try:
-            url = f"{TSDB_API}/eventsnextleague.php?id={lid}"
-            data = requests.get(url, headers=HEADERS, timeout=20).json()
-            for ev in data.get("events") or []:
-                if ev.get("dateEvent") != TODAY_STR:
+            url = f"https://{EL_HOST}/v1/schedules?seasonCode={code}2026"
+            xml_text = requests.get(url, headers=HEADERS, timeout=20).text
+            root = ET.fromstring(xml_text)
+            for item in root.findall(".//item"):
+                d_txt = (item.findtext("date") or "").strip().upper()
+                if TODAY_EL not in d_txt:
                     continue
-                h_name, a_name = ev.get("strHomeTeam", ""), ev.get("strAwayTeam", "")
+                h_name = (item.findtext("hometeam") or "").strip()
+                a_name = (item.findtext("awayteam") or "").strip()
+                t_txt = (item.findtext("startime") or "").strip()
                 games.append({
-                    "league": cfg["name"],
-                    "time_it": (ev.get("strTime") or "")[:5] + " UTC",
-                    "home": h_name, "home_rec": "Dati lega EU", "home_b2b": "Verifica coppa",
-                    "home_info": get_basket_news(h_name, cfg),
-                    "away": a_name, "away_rec": "Dati lega EU", "away_b2b": "Verifica coppa",
-                    "away_info": get_basket_news(a_name, cfg),
+                    "league": label,
+                    "time_it": f"{t_txt} CET",
+                    "home": h_name, "home_rec": "Ufficiale EL", "home_b2b": "Controllo coppa",
+                    "home_info": get_basket_news(h_name, kw),
+                    "away": a_name, "away_rec": "Ufficiale EL", "away_b2b": "Controllo coppa",
+                    "away_info": get_basket_news(a_name, kw),
                     "details": "Linea n.d.", "ou": "n.d.",
                 })
         except Exception:
@@ -125,8 +126,8 @@ def get_eu_basket_games():
 def analyze_basket(raw_text):
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
     prompt = (
-        f"Sei un analista quantitativo senior di basket (NBA, Eurolega, EuroCup e LBA Serie A). Valuta le partite del {TODAY_STR} SOLO dai dati reali forniti.\n"
-        "Usa Linea/O-U come riferimento base e valuta scostamenti reali da B2B, fatica coppe e assenze chiave.\n"
+        f"Sei un analista quantitativo senior di basket (NBA, Eurolega ed EuroCup). Valuta le partite del {TODAY_STR} SOLO dai dati reali forniti.\n"
+        "Usa Linea/O-U come riferimento base e valuta scostamenti reali da B2B, fatica coppe, fattore campo europeo e assenze chiave.\n"
         "Restituisci HTML pulito per email (no markdown) con:\n"
         "1) Tabella: Competizione & Ora | Match | Riferimento Linea & O/U | Fatica & Fattore Campo | Impatto Assenti Reali | Livello Rischio | Valutazione Tecnica.\n"
         "   Colora 'Livello Rischio': BASSO (#d4edda / #155724), MEDIO (#fff3cd / #856404), ALTO (#f8d7da / #721c24).\n"
@@ -136,7 +137,7 @@ def analyze_basket(raw_text):
 
 def send_email(html_body):
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"Report Basket Completo (NBA Notte + Eurolega + EuroCup + LBA) - {TODAY_STR}"
+    msg["Subject"] = f"Report Basket Completo (Eurolega + EuroCup + NBA Notte) - {TODAY_STR}"
     msg["From"] = GMAIL_USER
     msg["To"] = GMAIL_USER
     msg.attach(MIMEText(html_body, "html"))
@@ -146,7 +147,7 @@ def send_email(html_body):
         s.sendmail(GMAIL_USER, GMAIL_USER, msg.as_string())
 
 def main():
-    eu_games = get_eu_basket_games()
+    eu_games = get_euroleague_official_games()
     nba_games = get_all_nba_night_games()
     games = eu_games + nba_games
     if not games:
