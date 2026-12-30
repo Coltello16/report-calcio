@@ -17,14 +17,18 @@ NOW_ROME = datetime.now(TZ_ROME)
 TODAY_STR = NOW_ROME.strftime("%Y-%m-%d")
 TODAY_EL = NOW_ROME.strftime("%b %d, %Y").upper()
 
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
+    "Referer": "https://www.sofascore." + "com/",
+}
 EL_HOST = "api-live." + "euroleague." + "net"
-TSDB_API = "https://www.thesports" + "db." + "com/api/v1/json/3"
+SOFA_API = "https://api.sofascore." + "com/api/v1/sport/basketball"
 
 def get_basket_news(query_str, hl="en", gl="US", ceid="US:en"):
     q = requests.utils.quote(query_str)
     url = "https://news." + "google." + f"com/rss/search?q={q}&hl={hl}&gl={gl}&ceid={ceid}"
-    return [e.title for e in feedparser.parse(url).entries[:5]]
+    return [e.title for e in feedparser.parse(url).entries[:4]]
 
 def get_el_recent_results(season_code):
     recent = {}
@@ -75,54 +79,52 @@ def get_euroleague_and_eurocup():
         except Exception:
             pass
     return games
-def get_national_and_cba_games():
-    games, seen = [], set()
-    leagues = {
-        "4431": ("LBA Serie A (Italia)", "basket infortuni OR assenti OR quintetto", "it", "IT", "IT:it"),
-        "4408": ("Liga ACB (Spagna)", "baloncesto lesionados OR bajas OR convocatoria", "es", "ES", "ES:es"),
-        "4553": ("CBA (Cina)", "CBA basketball China injury OR foreign player", "en", "US", "US:en"),
-    }
-    # 1. Interroga sia tutti gli eventi del giorno sia i prossimi eventi per lega (evita il taglio della chiave free)
-    urls = [f"{TSDB_API}/eventsday.php?d={TODAY_STR}&s=Basketball"] + [
-        f"{TSDB_API}/eventsnextleague.php?id={lid}" for lid in leagues
-    ]
-    for u in urls:
-        try:
-            data = requests.get(u, headers=HEADERS, timeout=20).json()
-            for ev in data.get("events") or []:
-                lid = str(ev.get("idLeague", ""))
-                l_name_raw = (ev.get("strLeague") or "").lower()
-                if lid not in leagues:
-                    if "chinese" in l_name_raw or "cba" in l_name_raw:
-                        lid = "4553"
-                    elif "acb" in l_name_raw or "endesa" in l_name_raw:
-                        lid = "4408"
-                    elif "lega basket" in l_name_raw or "serie a" in l_name_raw and "italy" in (ev.get("strCountry") or "").lower():
-                        lid = "4431"
-                    else:
-                        continue
-                if ev.get("dateEvent") != TODAY_STR:
-                    continue
-                eid = str(ev.get("idEvent") or f"{ev.get('strHomeTeam')}_{ev.get('strAwayTeam')}")
-                if eid in seen:
-                    continue
-                seen.add(eid)
-                label, kw, hl, gl, ceid = leagues[lid]
-                h_name = ev.get("strHomeTeam", "")
-                a_name = ev.get("strAwayTeam", "")
-                t_txt = (ev.get("strTime") or "")[:5]
-                games.append({
-                    "league": label,
-                    "time_it": f"{t_txt} UTC",
-                    "home": h_name,
-                    "home_rec": "Calendario ufficiale lega",
-                    "home_info": get_basket_news(f'"{h_name}" {kw}', hl, gl, ceid),
-                    "away": a_name,
-                    "away_rec": "Calendario ufficiale lega",
-                    "away_info": get_basket_news(f'"{a_name}" {kw}', hl, gl, ceid),
-                })
-        except Exception:
-            pass
+SOFA_STATUS = "OK"
+
+def get_sofascore_national_and_cba():
+    global SOFA_STATUS
+    games = []
+    try:
+        r = requests.get(f"{SOFA_API}/scheduled-events/{TODAY_STR}", headers=HEADERS, timeout=20)
+        if r.status_code != 200:
+            SOFA_STATUS = f"HTTP {r.status_code}"
+            return []
+        events = r.json().get("events", [])
+        for ev in events:
+            status_type = ev.get("status", {}).get("type", "")
+            if status_type in ("canceled", "postponed"):
+                continue
+            tourn = ev.get("tournament", {})
+            cat = tourn.get("category", {}).get("name", "").lower()
+            tname = tourn.get("name", "").lower()
+            label, kw, hl, gl, ceid = None, "", "en", "US", "US:en"
+
+            if ("china" in cat and "cba" in tname) or tname == "cba":
+                label, kw = "CBA (Cina)", "CBA basketball China injury OR foreign player"
+            elif "spain" in cat and ("acb" in tname or "endesa" in tname):
+                label, kw, hl, gl, ceid = "Liga ACB (Spagna)", "baloncesto lesionados OR bajas OR convocatoria", "es", "ES", "ES:es"
+            elif "italy" in cat and ("serie a" in tname or "lega basket" in tname or "lba" in tname):
+                label, kw, hl, gl, ceid = "LBA Serie A (Italia)", "basket infortuni OR assenti OR quintetto", "it", "IT", "IT:it"
+
+            if not label:
+                continue
+
+            ts = ev.get("startTimestamp")
+            time_it = datetime.fromtimestamp(ts, tz=TZ_ROME).strftime("%H:%M") + " IT" if ts else "n.d."
+            h_name = ev.get("homeTeam", {}).get("name", "")
+            a_name = ev.get("awayTeam", {}).get("name", "")
+            games.append({
+                "league": label,
+                "time_it": time_it,
+                "home": h_name,
+                "home_rec": "Calendario SofaScore",
+                "home_info": get_basket_news(f'"{h_name}" {kw}', hl, gl, ceid),
+                "away": a_name,
+                "away_rec": "Calendario SofaScore",
+                "away_info": get_basket_news(f'"{a_name}" {kw}', hl, gl, ceid),
+            })
+    except Exception as e:
+        SOFA_STATUS = str(e)
     return games
 
 def analyze_basket(raw_text):
@@ -157,17 +159,10 @@ def send_email(html_body):
 
 def main():
     eu_games = get_euroleague_and_eurocup()
-    nat_games = get_national_and_cba_games()
-    cba_extra = ""
-    cba_count = sum(1 for g in nat_games if "CBA" in g["league"])
-    if cba_count < 3:
-        headlines = get_basket_news(f"CBA China basketball games {TODAY_STR} OR today")
-        if headlines:
-            cba_extra = "\n=== RASSEGNA GIORNALIERA CBA CINA (INTEGRAZIONE) ===\n" + " // ".join(headlines)
-
+    nat_games = get_sofascore_national_and_cba()
     games = eu_games + nat_games
-    if not games and not cba_extra:
-        send_email(f"<p>Nessuna partita trovata per oggi ({TODAY_STR}) tra Eurolega, EuroCup, Liga ACB, LBA e CBA Cina.</p>")
+    if not games:
+        send_email(f"<p>Nessuna partita trovata per oggi ({TODAY_STR}). Stato SofaScore: {SOFA_STATUS}</p>")
         return
 
     blocks = []
@@ -177,12 +172,9 @@ def main():
             f"Casa {g['home']}: {g['home_rec']} (News: {'; '.join(g['home_info']) or 'nessuna'}) | "
             f"Trasferta {g['away']}: {g['away_rec']} (News: {'; '.join(g['away_info']) or 'nessuna'})"
         )
-    if cba_extra:
-        blocks.append(cba_extra)
 
-    footer = f"<hr><small>Partite lette oggi: Eurolega/EuroCup={len(eu_games)} | ACB/LBA/CBA={len(nat_games)}</small>"
+    footer = f"<hr><small>Partite lette oggi: Eurolega/EuroCup={len(eu_games)} | ACB/LBA/CBA={len(nat_games)} (SofaScore: {SOFA_STATUS})</small>"
     send_email(analyze_basket("\n".join(blocks)) + footer)
 
 if __name__ == "__main__":
     main()
-
