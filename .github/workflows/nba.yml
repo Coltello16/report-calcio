@@ -2,7 +2,8 @@ name: Report Basket Giornaliero
 
 on:
   schedule:
-    - cron: '0 15 * * *'
+    # Gira ogni giorno alle 10:00 UTC (11:00 ora italiana solare)
+    - cron: '0 10 * * *'
   workflow_dispatch:
 
 jobs:
