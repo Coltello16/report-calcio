@@ -1,0 +1,41 @@
+name: Radar Quote Live V2
+
+on:
+  schedule:
+    - cron: '0 11 * * *'
+    - cron: '45 13 * * *'
+    - cron: '15 18 * * *'
+  workflow_dispatch:
+
+jobs:
+  run-radar:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Scarica codice
+        uses: actions/checkout@v4
+
+      - name: Imposta Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Installa librerie
+        run: pip install -r requirements.txt
+
+      - name: Esegui Radar Quote
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: python agent_odds_radar.py
+
+      - name: Salva fotografia quote per il confronto successivo
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add odds_snap_*.json || true
+          git commit -m "Aggiorna snapshot quote" || true
+          git push || true
