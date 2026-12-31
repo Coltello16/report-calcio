@@ -70,16 +70,25 @@ def get_local_news(team_name, cfg):
 def analyze_with_claude(raw_data):
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
     prompt = (
-        f"Sei un analista quantitativo professionista di calcio. Analizza le partite di oggi ({TODAY}) SOLO dai dati reali forniti sotto.\n"
+        f"Sei un analista quantitativo professionista di calcio. Analizza TUTTE le partite di oggi ({TODAY}) SOLO dai dati reali forniti sotto, senza tralasciarne nessuna.\n"
         "REGOLE DI PESO:\n"
         "- 50% Rendimento stagionale puro Casa vs Trasferta (gol fatti/subiti specifici in casa e fuori) e forma recente.\n"
         "- 30% Fattore campo, solidita difensiva/offensiva e motivazioni di classifica.\n"
         "- 20% Stampa locale tradotta in italiano (usala SOLO per infortuni/squalifiche confermati, senza amplificare polemiche).\n\n"
-        "Restituisci HTML pulito per email (no markdown) con:\n"
-        "1) Tabella principale con colonne: Orario & Lega | Partita | Rendimento Casa/Fuori | Indice Criticita Casa/Fuori (0-100) | Lettura Esito | Tendenza Gol (U/O & GG), Corner & Cartellini.\n"
-        "2) Scheda sintetica per partita con confronto numeri Casa vs Fuori e sintesi infortuni/news locali.\n\n" + raw_data
+        "Restituisci HTML pulito e ben impaginato per email (no markdown) con:\n"
+        "1) TABELLA PRINCIPALE COMPLETA con bordi leggeri (#dddddd) e queste 6 colonne:\n"
+        "   Orario & Lega | Partita | Rendimento Casa/Fuori | Livello Rischio (0-100) | Lettura Esito | Tendenza Gol (U/O & GG), Corner & Cartellini.\n"
+        "   Nella colonna 'Livello Rischio (0-100)', indica il punteggio e colora la cella in HTML in modo ben visibile:\n"
+        "   - Rischio BASSO (0-35): sfondo verde chiaro (#d4edda) con testo verde scuro (#155724) in grassetto\n"
+        "   - Rischio MEDIO (36-65): sfondo giallo chiaro (#fff3cd) con testo ambra scuro (#856404) in grassetto\n"
+        "   - Rischio ALTO (66-100): sfondo rosso chiaro (#f8d7da) con testo rosso scuro (#721c24) in grassetto\n"
+        "2) Sotto la tabella, evidenzia in 4-5 punti le migliori opportunita tecniche della giornata e gli infortuni chiave.\n\n" + raw_data
     )
-    return client.messages.create(model="claude-sonnet-4-6", max_tokens=4000, messages=[{"role": "user", "content": prompt}]).content[0].text
+    return client.messages.create(
+        model="claude-sonnet-4-6",
+        max_tokens=16000,
+        messages=[{"role": "user", "content": prompt}],
+    ).content[0].text
 
 def send_email(html_body):
     msg = MIMEMultipart("alternative")
