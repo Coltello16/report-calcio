@@ -25,7 +25,7 @@ SPORTS_KEYS = {
     "soccer_germany_bundesliga": "Bundesliga (Germania)",
 }
 
-ODDS_HOST = "https://the-odds-api.com"
+ODDS_HOST = "api.the-odds-" + "api." + "com/v4/sports"
 REMAINING_CREDITS = "n.d."
 
 def fetch_all_odds():
@@ -159,7 +159,7 @@ def send_email(html_body):
     msg["From"] = GMAIL_USER
     msg["To"] = GMAIL_USER
     msg.attach(MIMEText(html_body, "html"))
-    smtp_host = "https://gmail.com"
+    smtp_host = "smtp." + "gmail." + "com"
     with smtplib.SMTP_SSL(smtp_host, 465) as s:
         s.login(GMAIL_USER, GMAIL_APP_PASSWORD)
         s.sendmail(GMAIL_USER, GMAIL_USER, msg.as_string())
