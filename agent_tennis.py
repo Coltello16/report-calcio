@@ -1,7 +1,7 @@
 import os
 import re
 import smtplib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 import requests
@@ -13,14 +13,19 @@ ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"].strip()
 GMAIL_USER = os.environ["GMAIL_USER"].strip()
 GMAIL_APP_PASSWORD = os.environ["GMAIL_APP_PASSWORD"].replace(" ", "").strip()
 
-TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-RAPID_HOST = "tennisapi1.p." + "rapidapi.com"
+TZ_ROME = timezone(timedelta(hours=1))
+NOW_ROME = datetime.now(TZ_ROME)
+TODAY_STR = NOW_ROME.strftime("%Y-%m-%d")
+TOMORROW_STR = (NOW_ROME + timedelta(days=1)).strftime("%Y-%m-%d")
+HOUR_NOW = NOW_ROME.strftime("%H:%M")
+
+RAPID_HOST = "tennisapi1.p." + "rapidapi." + "com"
 RAPID_BASE = "https://" + RAPID_HOST + "/api/tennis"
 RAPID_HEADERS = {"x-rapidapi-key": RAPIDAPI_KEY, "x-rapidapi-host": RAPID_HOST}
 WEB_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
 API_CALLS = 0
-MAX_CALLS = 42
+MAX_CALLS = 44
 
 def rapid_get(path):
     global API_CALLS
@@ -75,84 +80,106 @@ def get_player_recent_matches(player_id):
     return " | ".join(out) if out else "Storico recente n.d."
 
 def get_player_news(p1, p2):
-    q = requests.utils.quote(f'("{p1}" OR "{p2}") tennis injury OR retired OR withdrawal OR challenger')
-    url = "https://news.google." + f"com/rss/search?q={q}&hl=en&gl=US&ceid=US:en"
+    q = requests.utils.quote(f'("{p1}" OR "{p2}") tennis injury OR retired OR withdrawal OR qualifying')
+    url = "https://news." + "google." + f"com/rss/search?q={q}&hl=en&gl=US&ceid=US:en"
     return [e.title for e in feedparser.parse(url).entries[:4]]
 
 def analyze_with_claude(matches_data):
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
     prompt = (
-        f"Sei un analista quantitativo professionista di tennis (ATP, WTA e ATP Challenger). Oggi e {TODAY}.\n"
-        "Analizza i match reali di oggi basandoti ESCLUSIVAMENTE sui dati forniti qui sotto (non inventare risultati, ritiri o statistiche assenti).\n\n"
-        "Applica questo modello di valutazione:\n"
-        "1) Elo specifico per superficie (30%) + Metriche reali Hold% + Break% (25%).\n"
-        "2) Regola pratica Challenger/ATP (45%): fatica ultimi 3 giorni / 3 set lottati, cambio rapido di superficie, ritiri recenti e motivazioni di torneo.\n\n"
-        "Restituisci HTML pulito per email (senza blocchi markdown) con:\n"
-        "- Tabella principale: Torneo & Superficie | Match | Elo Superficie & Hold+Break | Semaforo Regola Pratica | Lettura Tecnica (Esito, Over/Under Game, Tie-Break)\n"
-        "- Sotto la tabella, schede sintetiche per i match piu rilevanti (inclusi i Challenger) con fatica recente, ritiri/news e motivazioni.\n\n"
-        f"DATI MATCH DI OGGI:\n{matches_data}"
+        f"Sei un analista quantitativo professionista di tennis (ATP, WTA, Grand Slam, Qualificazioni e Challenger). Ora attuale: {HOUR_NOW} IT ({TODAY_STR}).\n"
+        "Analizza i match NON ANCORA INIZIATI di oggi e della prossima notte/domani SOLO dai dati forniti (non inventare statistiche o ritiri).\n\n"
+        "REGOLE OBBLIGATORIE:\n"
+        "1) Nella prima colonna indica chiaramente l'orario italiano e specifica SEMPRE in maiuscolo se il match e [QUALIFICAZIONI] oppure [TABELLONE PRINCIPALE].\n"
+        "2) Applica il modello: 30% Elo superficie + 25% Hold%/Break% + 45% Regola pratica (fatica ultimi 3 giorni, cambio superficie/fuso orario, ritiri e motivazioni nelle qualificazioni).\n\n"
+        "Restituisci HTML pulito per email (no markdown) con:\n"
+        "- Tabella con bordi leggeri: Ora IT & Fase (QUALIFICAZIONI / MAIN DRAW) | Torneo & Superficie | Match | Elo Superficie & H+B | Livello Rischio (BASSO/MEDIO/ALTO colorato) | Lettura Tecnica (Esito, Over/Under Game, Tie-Break).\n"
+        "- Sotto la tabella, schede sintetiche per i match piu interessanti.\n\n"
+        f"DATI MATCH IN PROGRAMMA:\n{matches_data}"
     )
     msg = client.messages.create(
         model="claude-sonnet-4-6",
-        max_tokens=4000,
+        max_tokens=16000,
         messages=[{"role": "user", "content": prompt}],
     )
     return msg.content[0].text
 
 def send_email(html_body):
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"Report Tennis ATP/WTA/Challenger (Elo + Hold/Break + Regola Pratica) - {TODAY}"
+    msg["Subject"] = f"Report Tennis ATP/WTA/Qualificazioni/Challenger ({HOUR_NOW} IT) - {TODAY_STR}"
     msg["From"] = GMAIL_USER
     msg["To"] = GMAIL_USER
     msg.attach(MIMEText(html_body, "html"))
-    with smtplib.SMTP_SSL("smtp." + "gmail.com", 465) as s:
+    smtp_host = "smtp." + "gmail." + "com"
+    with smtplib.SMTP_SSL(smtp_host, 465) as s:
         s.login(GMAIL_USER, GMAIL_APP_PASSWORD)
         s.sendmail(GMAIL_USER, GMAIL_USER, msg.as_string())
 
 def main():
-    d, m, y = TODAY.split("-")[2], TODAY.split("-")[1], TODAY.split("-")[0]
-    sched = rapid_get(f"events/{d}/{m}/{y}")
-    events = sched.get("events", [])
-    valid = [
-        e for e in events
-        if any(k in e.get("tournament", {}).get("category", {}).get("name", "").lower() for k in ["atp", "wta", "challenger"])
-    ]
-    if not valid:
-        send_email(f"<p>Nessun match ATP, WTA o Challenger in programma oggi ({TODAY}).</p>")
+    raw_events, seen_ids = [], set()
+    for d_target in [TODAY_STR, TOMORROW_STR]:
+        y, m, d = d_target.split("-")
+        sched = rapid_get(f"events/{d}/{m}/{y}")
+        for ev in sched.get("events", []):
+            eid = ev.get("id")
+            if eid in seen_ids:
+                continue
+            status_type = ev.get("status", {}).get("type", "")
+            if status_type != "notstarted":
+                continue
+            ts = ev.get("startTimestamp", 0)
+            if ts:
+                dt_rome = datetime.fromtimestamp(ts, tz=TZ_ROME)
+                if dt_rome < NOW_ROME or dt_rome > NOW_ROME + timedelta(hours=26):
+                    continue
+            cat = ev.get("tournament", {}).get("category", {}).get("name", "").lower()
+            tname = ev.get("tournament", {}).get("name", "").lower()
+            if "united cup" in tname or "exhibition" in cat or "exhibition" in tname:
+                continue
+            if any(k in cat for k in ["atp", "wta", "challenger", "grand slam"]) or any(k in tname for k in ["australian open", "brisbane", "auckland", "hong kong", "canberra", "noumea", "qualifying"]):
+                seen_ids.add(eid)
+                raw_events.append(ev)
+
+    if not raw_events:
+        send_email(f"<p>Nessun match ATP, WTA, Qualificazioni o Challenger non ancora iniziato nelle prossime 26 ore ({TODAY_STR} {HOUR_NOW} IT).</p>")
         return
 
     elo_db = {**fetch_elo_map("atp_elo_ratings.html"), **fetch_elo_map("wta_elo_ratings.html")}
     hb_db = {**fetch_hb_map("atp_career_hold_break.html"), **fetch_hb_map("wta_career_hold_break.html")}
 
     blocks = []
-    for idx, ev in enumerate(valid[:18]):
+    for idx, ev in enumerate(raw_events[:22]):
         t_name = ev.get("tournament", {}).get("name", "")
         cat = ev.get("tournament", {}).get("category", {}).get("name", "")
         surf = ev.get("tournament", {}).get("uniqueTournament", {}).get("groundType", "n.d.")
         rnd = ev.get("roundInfo", {}).get("name", "")
+        is_qual = "QUALIFICAZIONI" if ("qual" in rnd.lower() or "qual" in t_name.lower()) else "TABELLONE PRINCIPALE"
+        ts = ev.get("startTimestamp", 0)
+        time_it = datetime.fromtimestamp(ts, tz=TZ_ROME).strftime("%d/%m %H:%M IT") if ts else "Orario n.d."
+
         p1 = ev.get("homeTeam", {}).get("name", "")
         p1_id = ev.get("homeTeam", {}).get("id")
         p2 = ev.get("awayTeam", {}).get("name", "")
         p2_id = ev.get("awayTeam", {}).get("id")
 
-        p1_elo = elo_db.get(p1.lower(), "Elo n.d. (Challenger minore)")
-        p2_elo = elo_db.get(p2.lower(), "Elo n.d. (Challenger minore)")
+        p1_elo = elo_db.get(p1.lower(), "Elo n.d.")
+        p2_elo = elo_db.get(p2.lower(), "Elo n.d.")
         p1_hb = hb_db.get(p1.lower(), "H+B n.d.")
         p2_hb = hb_db.get(p2.lower(), "H+B n.d.")
 
-        p1_form = get_player_recent_matches(p1_id) if (idx < 10 and p1_id) else "Non scaricato (budget API)"
-        p2_form = get_player_recent_matches(p2_id) if (idx < 10 and p2_id) else "Non scaricato (budget API)"
-        news = get_player_news(p1, p2) if idx < 12 else []
+        p1_form = get_player_recent_matches(p1_id) if (idx < 12 and p1_id) else "Non scaricato (budget API)"
+        p2_form = get_player_recent_matches(p2_id) if (idx < 12 and p2_id) else "Non scaricato (budget API)"
+        news = get_player_news(p1, p2) if idx < 14 else []
 
         blocks.append(
-            f"=== [{cat}] {t_name} ({surf}) - {rnd}: {p1} vs {p2} ===\n"
+            f"=== [{is_qual}] [{cat}] {t_name} ({surf}) - {rnd} | Ora: {time_it} | {p1} vs {p2} ===\n"
             f"{p1}: {p1_elo} | {p1_hb}\nUltime {p1}: {p1_form}\n"
             f"{p2}: {p2_elo} | {p2_hb}\nUltime {p2}: {p2_form}\n"
             f"News/Ritiri: {' // '.join(news) if news else 'Nessuna news recente'}\n"
         )
 
     html_out = analyze_with_claude("\n".join(blocks))
-    footer = f"<hr><p><small>Chiamate RapidAPI usate oggi: {API_CALLS}/50 | Match trovati: {len(valid)}</small></p>"
+    footer = f"<hr><small>Chiamate RapidAPI usate: {API_CALLS}/50 | Match trovati nelle prossime 26h: {len(raw_events)}</small>"
     send_email(html_out + footer)
 
 if __name__ == "__main__":
